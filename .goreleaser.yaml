@@ -1,13 +1,6 @@
-# Visit https://goreleaser.com for documentation on how to customize this
-# behavior.
 version: 2
 
-env:
-  - COSIGN_YES=true
-
-before:
-  hooks:
-    - go mod tidy
+project_name: terraform-provider-shell
 
 builds:
   - env:
@@ -34,9 +27,7 @@ archives:
 
 sboms:
   - id: default
-    artifacts: source
-    documents:
-      - "{{ .ProjectName }}_{{ .Version }}_sbom.spdx.json"
+    artifacts: archive
 
 checksum:
   extra_files:
@@ -57,16 +48,6 @@ signs:
       - --detach-sign
       - "${artifact}"
     artifacts: checksum
-  - id: cosign
-    signature: "${artifact}.sbom.json.bundle"
-    cmd: cosign
-    args:
-      - sign-blob
-      - --new-bundle-format
-      - --bundle
-      - "${signature}"
-      - "${artifact}"
-    artifacts: checksum
 
 release:
   extra_files:
@@ -75,4 +56,4 @@ release:
 
 changelog:
   disable: false
-  use: github
+  use: github-native

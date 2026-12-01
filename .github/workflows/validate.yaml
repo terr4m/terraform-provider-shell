@@ -16,8 +16,8 @@ concurrency:
 permissions: read-all
 
 jobs:
-  build:
-    name: Build
+  lint:
+    name: Lint
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -29,7 +29,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
           cache: false
@@ -43,17 +43,66 @@ jobs:
           version: latest
           args: --timeout=10m
 
-      - name: Build
+      - name: Lint markdown
+        uses: rvben/rumdl@1e0f1d13c87418c31e0d59dacddd98f27a02efcc # v0.3.2
+        with:
+          report-type: annotations
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Run GoReleaser
+        id: goreleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          args: build --clean --snapshot
+
+      - name: Get build metadata
+        id: metadata
+        env:
+          INPUT_METADATA: ${{ steps.goreleaser.outputs.metadata }}
+          INPUT_ARTIFACTS: ${{ steps.goreleaser.outputs.artifacts }}
         run: |
           set -euo pipefail
 
-          mkdir -p ./dist
-          go build -o ./dist -v .
+          project_name="$(jq --raw-output '.project_name' <<<"${INPUT_METADATA}")"
+          version="$(jq --raw-output '.version' <<<"${INPUT_METADATA}")"
 
-      - name: Lint markdown
-        uses: rvben/rumdl@ba563d6780c6119bd526c869a730b492c1ad54e5 # v0.3.5
+          output_dir="$(jq --raw-output '.[] | select(.type == "Metadata").path | split("/")[:-1] | join("/")' <<<"${INPUT_ARTIFACTS}")"
+          checksums="$(jq --raw-output '.[] | select(.type == "Checksum").path' <<<"${INPUT_ARTIFACTS}")"
+
+          {
+            echo "name=${project_name}"
+            echo "version=${version}"
+            echo "output_dir=${output_dir}"
+            echo "checksums=${checksums}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Upload artifact
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          report-type: annotations
+          name: binaries
+          path: ${{ steps.metadata.outputs.output_dir }}
+          if-no-files-found: error
+          retention-days: 7
 
   generate:
     name: Generate
@@ -174,6 +223,7 @@ jobs:
   check:
     name: Check
     needs:
+      - lint
       - build
       - generate
       - test
